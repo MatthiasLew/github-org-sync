@@ -1,5 +1,7 @@
+import json
 from collections.abc import Generator
 from pathlib import Path
+from subprocess import CompletedProcess
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -16,6 +18,8 @@ from github_org_sync.cli import (
 from github_org_sync.models.repo_state import RepoState
 from github_org_sync.models.repository import Repository
 from github_org_sync.models.sync_result import SyncResult
+from github_org_sync.services.git_service import GitService
+from github_org_sync.services.report_service import ReportService
 
 pytestmark = [pytest.mark.integration]
 
@@ -294,3 +298,68 @@ def test_cli_sync_outcomes(
     assert rc_ok == EXIT_SUCCESS
     captured = capsys.readouterr()
     assert "Reports generated successfully" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("repo_names", "expected_exit", "expected_status"),
+    [
+        (["failed-fetch"], 1, "error"),
+        (["diverged", "unchanged", "failed-fetch"], 1, "error"),
+        (["diverged", "unchanged"], 2, "warning"),
+        (["unchanged"], 0, "success"),
+    ],
+    ids=["failed-fetch", "failure-wins", "attention-only", "unchanged"],
+)
+def test_cli_sync_fetch_outcomes(
+    repo_names: list[str],
+    expected_exit: int,
+    expected_status: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    states = {"failed-fetch": "UP_TO_DATE", "unchanged": "UP_TO_DATE", "diverged": "DIVERGED"}
+    actions = {"failed-fetch": "FAILED", "unchanged": "NO_CHANGE", "diverged": "SKIPPED"}
+
+    def get_local_status(path: Path, *_args: str) -> tuple[str, str, int, int, None]:
+        return states[path.name], "main", 0, 0, None
+
+    def run_git(path: Path, args: list[str]) -> CompletedProcess[str]:
+        assert args == ["fetch", "--prune"]
+        if path.name == "failed-fetch":
+            return CompletedProcess(args, 1, "", "offline fetch failure")
+        return CompletedProcess(args, 0, "", "")
+
+    repos = [Repository(name, "url", "ssh") for name in repo_names]
+    for repo in repos:
+        (tmp_path / repo.name).mkdir()
+
+    args = ["sync", "--org", "myorg", "--workspace", str(tmp_path), "--jobs", "1"]
+    with (
+        patch("github_org_sync.cli.GitHubService") as mock_gh_cls,
+        patch.object(GitService, "get_local_status", side_effect=get_local_status),
+        patch.object(GitService, "get_dirty_files", return_value=[]),
+        patch.object(GitService, "_run_git", side_effect=run_git),
+        patch.object(GitService, "detect_lfs", return_value=False),
+        patch.object(ReportService, "get_app_data_dir", return_value=tmp_path),
+    ):
+        mock_gh = mock_gh_cls.return_value
+        mock_gh.check_cli_installed.return_value = "gh version 2.30.0"
+        mock_gh.check_auth_status.return_value = "Logged in to github.com account TestUser"
+        mock_gh.list_repositories.return_value = repos
+
+        json_exit = main([*args, "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        report = json.loads(Path(payload["data"]["reports"]["json"]).read_text(encoding="utf-8"))
+        text_exit = main(args)
+        text_output = capsys.readouterr().out
+
+    assert json_exit == text_exit == payload["exit_code"] == expected_exit
+    assert payload["status"] == expected_status
+    assert [r["repo_name"] for r in payload["data"]["results"]] == repo_names
+    for name, result, saved in zip(repo_names, payload["data"]["results"], report["results"], strict=True):
+        assert result["before_status"] == result["after_status"] == saved["after_status"] == states[name]
+        assert result["performed_action"] == saved["operation"] == actions[name]
+        assert f"{name} -> {states[name]}" in text_output
+        if name == "failed-fetch":
+            assert result["error"] == "offline fetch failure"
+            assert "Fetch failed: offline fetch failure" in text_output
