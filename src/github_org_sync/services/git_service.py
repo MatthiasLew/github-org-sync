@@ -85,13 +85,11 @@ class GitService:
             # 1. Remote Origin URL
             cp_url = self._run_git(path, ["remote", "get-url", "origin"])
             if cp_url.returncode != 0:
-                state = RepoState(
+                return RepoState(
                     exists=True,
                     is_git_repo=True,
                     error_message="Missing origin remote",
                 )
-                self._last_state = state
-                return state
 
             remote_url = cp_url.stdout.strip()
             parsed = parse_git_url(remote_url)
@@ -112,7 +110,7 @@ class GitService:
                 err_msg = f"Remote origin mismatch: {remote_url} (expected {expected_org}" + (
                     f"/{expected_repo})" if expected_repo else ")"
                 )
-                state = RepoState(
+                return RepoState(
                     exists=True,
                     is_git_repo=True,
                     remote_url=remote_url,
@@ -123,8 +121,6 @@ class GitService:
                     has_lfs=self.detect_lfs(path),
                     error_message=err_msg,
                 )
-                self._last_state = state
-                return state
 
             # 2. Current branch & detached HEAD
             cp_branch = self._run_git(path, ["rev-parse", "--abbrev-ref", "HEAD"])
@@ -132,7 +128,7 @@ class GitService:
             detached_head = branch == "HEAD"
 
             if detached_head:
-                state = RepoState(
+                return RepoState(
                     exists=True,
                     is_git_repo=True,
                     branch="HEAD",
@@ -145,8 +141,6 @@ class GitService:
                     has_lfs=self.detect_lfs(path),
                     error_message="Detached HEAD",
                 )
-                self._last_state = state
-                return state
 
             # 3. Upstream & Ahead/Behind
             upstream: str | None = None
@@ -154,7 +148,7 @@ class GitService:
             if branch:
                 cp_up = self._run_git(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
                 if cp_up.returncode != 0:
-                    state = RepoState(
+                    return RepoState(
                         exists=True,
                         is_git_repo=True,
                         branch=branch,
@@ -167,8 +161,6 @@ class GitService:
                         has_lfs=self.detect_lfs(path),
                         error_message="No tracking upstream branch",
                     )
-                    self._last_state = state
-                    return state
 
                 upstream = cp_up.stdout.strip()
                 cp_ab = self._run_git(path, ["rev-list", "--left-right", "--count", f"HEAD...{upstream}"])
@@ -197,7 +189,7 @@ class GitService:
             # 5. Git LFS check
             has_lfs = self.detect_lfs(path)
 
-            state = RepoState(
+            return RepoState(
                 exists=True,
                 is_git_repo=True,
                 branch=branch,
@@ -217,18 +209,14 @@ class GitService:
                 has_lfs=has_lfs,
                 error_message=None,
             )
-            self._last_state = state
-            return state
 
         except Exception as exc:
-            state = RepoState(
+            return RepoState(
                 exists=True,
                 is_git_repo=True,
                 failed=True,
                 error_message=str(exc),
             )
-            self._last_state = state
-            return state
 
     def get_local_status(
         self, path: Path, org_name: str, repo_name: str | None = None
@@ -238,16 +226,7 @@ class GitService:
         Backward-compatible classification wrapper using inspect_repo_state.
         """
         state = self.inspect_repo_state(path, expected_org=org_name, expected_repo=repo_name)
-        status = state.primary_status
-        if status == "CONFLICT":
-            status = "DIRTY"
-        return (
-            status,
-            state.branch,
-            state.ahead if state.upstream else None,
-            state.behind if state.upstream else None,
-            state.error_message,
-        )
+        return state.to_legacy_status()
 
     def _safe_cleanup_dir(self, target: Path) -> None:
         """Safely cleans up an application temporary directory without touching user folders."""

@@ -2,7 +2,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from github_org_sync.models.repo_state import RepoState
 from github_org_sync.models.repository import Repository
 from github_org_sync.models.sync_result import SyncResult
 from github_org_sync.services.git_service import GitService
@@ -57,33 +56,14 @@ class SyncService:
             repo_path = workspace / repo.name
             repo.local_path = repo_path
 
-            status, branch, ahead, behind, err = self.git_service.get_local_status(repo_path, org_name)
+            state = self.git_service.inspect_repo_state(repo_path, expected_org=org_name, expected_repo=repo.name)
+            status, branch, ahead, behind, err = state.to_legacy_status()
+            repo.state = state
             repo.status = status
             repo.branch = branch
             repo.ahead = ahead or 0
             repo.behind = behind or 0
             repo.error_message = err
-
-            last_state = getattr(self.git_service, "_last_state", None)
-            if isinstance(last_state, RepoState) and (
-                last_state.primary_status == status or (last_state.has_conflicts and status == "DIRTY")
-            ):
-                repo.state = last_state
-            else:
-                repo.state = RepoState(
-                    exists=(status != "MISSING"),
-                    is_git_repo=(status not in ("MISSING", "NOT_A_REPOSITORY")),
-                    branch=branch,
-                    upstream=f"origin/{branch}"
-                    if branch and status not in ("NO_UPSTREAM", "MISSING", "NOT_A_REPOSITORY")
-                    else None,
-                    dirty=(status == "DIRTY"),
-                    ahead=ahead or 0,
-                    behind=behind or 0,
-                    has_conflicts=(status == "CONFLICT"),
-                    remote_matches=(status != "WRONG_REMOTE"),
-                    error_message=err,
-                )
             repo.requested_action = None
             repo.performed_action = None
 

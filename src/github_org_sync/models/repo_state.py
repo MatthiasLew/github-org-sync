@@ -64,6 +64,17 @@ class RepoState:
             return "BEHIND"
         return "UP_TO_DATE"
 
+    def to_legacy_status(self) -> tuple[str, str | None, int | None, int | None, str | None]:
+        """Return the legacy (status, branch, ahead, behind, error) tuple."""
+        status = self.primary_status
+        return (
+            "DIRTY" if status == "CONFLICT" else status,
+            self.branch,
+            self.ahead if self.upstream else None,
+            self.behind if self.upstream else None,
+            self.error_message,
+        )
+
     @property
     def is_clean(self) -> bool:
         """True if the repository exists, is up-to-date, and has no local uncommitted changes."""
