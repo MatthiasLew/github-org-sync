@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from github_org_sync.models.repo_state import RepoState
 from github_org_sync.models.repository import Repository
 from github_org_sync.models.sync_result import SyncResult
 from github_org_sync.services.git_service import GitService
@@ -52,10 +53,18 @@ def test_check_local_statuses(sync_service: SyncService, mock_git_service: Magic
         Repository("repo2", "url2", "ssh2"),
     ]
 
-    mock_git_service.get_local_status.side_effect = [
-        ("UP_TO_DATE", "main", 0, 0, None),
-        ("MISSING", None, None, None, None),
-    ]
+    states = {
+        "repo1": RepoState(
+            exists=True,
+            is_git_repo=True,
+            branch="main",
+            upstream="origin/main",
+            remote_url="https://github.com/org/repo1",
+            remote_matches=True,
+        ),
+        "repo2": RepoState(exists=False, is_git_repo=False),
+    }
+    mock_git_service.inspect_repo_state.side_effect = lambda path, expected_org, expected_repo: states[expected_repo]
 
     workspace = Path("/dummy/workspace")
     checked = sync_service.check_local_statuses(repos, workspace, "org")
@@ -65,6 +74,7 @@ def test_check_local_statuses(sync_service: SyncService, mock_git_service: Magic
     assert checked[0].local_path == workspace / "repo1"
 
     assert checked[1].status == "MISSING"
+    assert [repo.state for repo in checked] == [states["repo1"], states["repo2"]]
     assert checked[1].local_path == workspace / "repo2"
 
 

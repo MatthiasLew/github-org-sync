@@ -320,8 +320,19 @@ def test_cli_sync_fetch_outcomes(
     states = {"failed-fetch": "UP_TO_DATE", "unchanged": "UP_TO_DATE", "diverged": "DIVERGED"}
     actions = {"failed-fetch": "FAILED", "unchanged": "NO_CHANGE", "diverged": "SKIPPED"}
 
-    def get_local_status(path: Path, *_args: str) -> tuple[str, str, int, int, None]:
-        return states[path.name], "main", 0, 0, None
+    def inspect_repo_state(path: Path, expected_org: str, expected_repo: str | None = None) -> RepoState:
+        assert expected_repo == path.name
+        diverged = states[path.name] == "DIVERGED"
+        return RepoState(
+            exists=True,
+            is_git_repo=True,
+            branch="main",
+            upstream="origin/main",
+            ahead=int(diverged),
+            behind=int(diverged),
+            remote_url=f"https://github.com/{expected_org}/{expected_repo}.git",
+            remote_matches=True,
+        )
 
     def run_git(path: Path, args: list[str]) -> CompletedProcess[str]:
         assert args == ["fetch", "--prune"]
@@ -336,7 +347,7 @@ def test_cli_sync_fetch_outcomes(
     args = ["sync", "--org", "myorg", "--workspace", str(tmp_path), "--jobs", "1"]
     with (
         patch("github_org_sync.cli.GitHubService") as mock_gh_cls,
-        patch.object(GitService, "get_local_status", side_effect=get_local_status),
+        patch.object(GitService, "inspect_repo_state", side_effect=inspect_repo_state),
         patch.object(GitService, "get_dirty_files", return_value=[]),
         patch.object(GitService, "_run_git", side_effect=run_git),
         patch.object(GitService, "detect_lfs", return_value=False),

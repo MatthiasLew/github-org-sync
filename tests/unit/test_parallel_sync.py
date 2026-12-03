@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from github_org_sync.models.repo_state import RepoState
 from github_org_sync.models.repository import Repository
 from github_org_sync.models.sync_result import SyncResult
 from github_org_sync.services.sync_service import SyncService
@@ -12,15 +13,23 @@ from github_org_sync.services.sync_service import SyncService
 def test_parallel_check_local_statuses(tmp_path: Path) -> None:
     git_service_mock = MagicMock()
 
-    def mock_get_status(path, org):
-        path_str = str(path)
-        if "repo-1" in path_str:
-            return "SYNCED", "main", 0, 0, "Up to date"
-        if "repo-2" in path_str:
-            return "BEHIND", "dev", 0, 2, "2 commits behind"
-        return "MISSING", None, None, None, "Directory missing"
+    def mock_inspect(path: Path, expected_org: str, expected_repo: str) -> RepoState:
+        assert expected_org == "my-org"
+        assert expected_repo == path.name
+        if path.name == "repo-3":
+            return RepoState(exists=False, is_git_repo=False)
+        branch, behind = ("main", 0) if path.name == "repo-1" else ("dev", 2)
+        return RepoState(
+            exists=True,
+            is_git_repo=True,
+            branch=branch,
+            upstream=f"origin/{branch}",
+            behind=behind,
+            remote_url=f"https://github.com/my-org/{expected_repo}",
+            remote_matches=True,
+        )
 
-    git_service_mock.get_local_status.side_effect = mock_get_status
+    git_service_mock.inspect_repo_state.side_effect = mock_inspect
 
     repos = [
         Repository(
@@ -61,7 +70,7 @@ def test_parallel_check_local_statuses(tmp_path: Path) -> None:
     )
 
     # Verify all repos updated
-    assert repos[0].status == "SYNCED"
+    assert repos[0].status == "UP_TO_DATE"
     assert repos[0].branch == "main"
     assert repos[1].status == "BEHIND"
     assert repos[1].branch == "dev"
