@@ -11,9 +11,9 @@ All CLI subcommands return consistent, machine-readable exit codes:
 | Code | Constant | Meaning | Description |
 | :---: | :--- | :--- | :--- |
 | **0** | `EXIT_SUCCESS` | Clean success | All operations completed with clean status; repository is clean or synced without conflicts. |
-| **1** | `EXIT_ATTENTION` | Attention required | Operation succeeded, but repositories require human review (e.g., uncommitted changes, diverged branches, conflicts). |
-| **2** | `EXIT_USAGE` | Usage error | Missing arguments, invalid organization name, non-existent workspace, or syntax errors. |
-| **3** | `EXIT_ERROR` | System / Git error | Network failure, GitHub CLI authentication error, process timeout, or unhandled exception. |
+| **1** | `EXIT_ERROR` | System / Git error | Network failure, GitHub CLI authentication error, process timeout, or a failed sync operation. |
+| **2** | `EXIT_ATTENTION` | Attention required | Repositories require human review. The argument parser also uses code 2 for command-line syntax errors. |
+| **3** | `EXIT_USAGE` | Usage error | Invalid organization name or workspace rejected during command validation. |
 
 ---
 
@@ -114,7 +114,7 @@ github-org-sync status --org <NAME> --workspace <DIR> [--json]
 
 **Exit codes:**
 - `0`: All inspected repositories exist and are `UP_TO_DATE`.
-- `1`: One or more repositories are `DIRTY`, `AHEAD`, `BEHIND`, `DIVERGED`, or `CONFLICT`.
+- `2`: One or more repositories require attention, for example when they are `DIRTY`, `AHEAD`, `BEHIND`, `DIVERGED`, or `CONFLICT`.
 
 ---
 
@@ -152,6 +152,12 @@ github-org-sync sync --org <NAME> --workspace <DIR> [OPTIONS]
 - `--jobs N`: Number of concurrent workers for parallel cloning/fetching (default: 4).
 - `--timeout SEC`: Command timeout in seconds for Git operations (default: 45s, 180s for network).
 - `--json`: Formats output as structured JSON envelope.
+
+**Sync outcome codes in text and JSON**
+
+- `1` (`error`) if any repository has `performed_action` or `after_status` equal to `FAILED`, even in a batch with successful results or repositories that require attention. A failed fetch can retain an `after_status` of `UP_TO_DATE` because that field reports repository state.
+- `2` (`warning`) when there are results with `after_status` of `CONFLICT`, `DIVERGED`, `BLOCKED`, or `WRONG_REMOTE` and no failures.
+- `0` (`success`) when neither condition applies, including a successful sync that leaves an already up-to-date repository unchanged.
 
 ---
 

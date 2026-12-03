@@ -53,6 +53,14 @@ def format_json_envelope(
     return json.dumps(envelope, indent=2, ensure_ascii=False)
 
 
+def _classify_sync_outcome(results: list[SyncResult]) -> tuple[int, str]:
+    if any(r.performed_action == "FAILED" or r.after_status == "FAILED" for r in results):
+        return EXIT_ERROR, "error"
+    if any(r.after_status in ("CONFLICT", "DIVERGED", "BLOCKED", "WRONG_REMOTE") for r in results):
+        return EXIT_ATTENTION, "warning"
+    return EXIT_SUCCESS, "success"
+
+
 def print_summary(results: list[SyncResult]) -> int:
     """Prints a terminal summary table of sync results and determines the exit code."""
     print("=" * 60)
@@ -67,11 +75,8 @@ def print_summary(results: list[SyncResult]) -> int:
         print(f"{status + ':':<20} {count:>5}")
     print("=" * 60)
 
-    if any(r.after_status == "FAILED" for r in results):
-        return EXIT_ERROR
-    if any(r.after_status in ("CONFLICT", "DIVERGED", "BLOCKED", "WRONG_REMOTE") for r in results):
-        return EXIT_ATTENTION
-    return EXIT_SUCCESS
+    exit_code, _ = _classify_sync_outcome(results)
+    return exit_code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -519,23 +524,11 @@ def main(argv: list[str] | None = None) -> int:
             results=results,
         )
 
-        # Evaluate exit code
-        has_failed = any(r.after_status == "FAILED" for r in results)
-        has_attention = any(r.after_status in ("CONFLICT", "DIVERGED", "BLOCKED", "WRONG_REMOTE") for r in results)
-        if has_failed:
-            exit_code = EXIT_ERROR
-            status_label = "error"
-        elif has_attention:
-            exit_code = EXIT_ATTENTION
-            status_label = "warning"
-        else:
-            exit_code = EXIT_SUCCESS
-            status_label = "success"
-
         prefix = "[DRY-RUN] " if args.dry_run else ""
         summary = f"{prefix}Synchronized {len(results)} repositories. Report: JSON='{json_path}', MD='{md_path}'"
 
         if emit_json:
+            exit_code, status_label = _classify_sync_outcome(results)
             sync_data = {
                 "dry_run": args.dry_run,
                 "results": [r.to_dict() for r in results],
