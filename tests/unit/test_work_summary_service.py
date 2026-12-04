@@ -48,7 +48,7 @@ def test_fetch_contributions_success() -> None:
             "user": {
                 "contributionsCollection": {
                     "totalCommitContributions": 15,
-                    "totalPullRequestContributions": 3,
+                    "totalPullRequestContributions": 1,
                     "commitContributionsByRepository": [
                         {
                             "repository": {
@@ -56,7 +56,7 @@ def test_fetch_contributions_success() -> None:
                                 "owner": {"login": "org"},
                                 "primaryLanguage": {"name": "Python"},
                             },
-                            "contributions": {"nodes": [{"commitCount": 15}]},
+                            "contributions": {"nodes": [{"commitCount": 15}], "totalCount": 15},
                         }
                     ],
                     "pullRequestContributionsByRepository": [
@@ -73,6 +73,8 @@ def test_fetch_contributions_success() -> None:
                         }
                     ],
                     "pullRequestContributions": {
+                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        "totalCount": 1,
                         "nodes": [
                             {
                                 "occurredAt": "2026-08-10T10:00:00Z",
@@ -83,7 +85,7 @@ def test_fetch_contributions_success() -> None:
                                     "repository": {"nameWithOwner": "org/repo-a", "owner": {"login": "org"}},
                                 },
                             }
-                        ]
+                        ],
                     },
                 }
             }
@@ -98,6 +100,7 @@ def test_fetch_contributions_success() -> None:
         assert res["commit_contributions_by_repo"][0]["commit_count"] == 15
         assert len(res["pull_requests"]) == 1
         assert res["pull_requests"][0]["title"] == "PR 1"
+        assert res["completeness"] == {"status": "complete", "issues": []}
 
 
 def test_generate_and_save_reports(tmp_path: Path) -> None:

@@ -213,7 +213,13 @@ def analyze_contributions(
     )
 
     total_commits = sum(r.get("commit_count", 0) for r in commit_repos)
-    total_prs = sum(r.get("pr_count", 0) for r in pr_repos)
+    # Group totals can cover details missed by pagination, while retrieved details
+    # can cover repositories missing from the capped grouping.
+    observed_pr_counts = Counter(pr["repo_name_with_owner"] for pr in prs if pr.get("repo_name_with_owner"))
+    pr_counts = {repo["name_with_owner"]: repo.get("pr_count", 0) for repo in pr_repos if repo.get("name_with_owner")}
+    for name, count in observed_pr_counts.items():
+        pr_counts[name] = max(pr_counts.get(name, 0), count)
+    total_prs = sum(pr_counts.values())
 
     languages: Counter[str] = Counter()
     for r in commit_repos:
@@ -249,7 +255,7 @@ def analyze_contributions(
     projects: list[dict[str, Any]] = []
     for name in repo_names:
         c_count = next((r.get("commit_count", 0) for r in commit_repos if r.get("name_with_owner") == name), 0)
-        p_count = next((r.get("pr_count", 0) for r in pr_repos if r.get("name_with_owner") == name), 0)
+        p_count = pr_counts.get(name, 0)
         lang = next(
             (r.get("primary_language") for r in commit_repos + pr_repos if r.get("name_with_owner") == name), None
         )

@@ -289,6 +289,9 @@ def main(argv: list[str] | None = None) -> int:
                 json_path=args.json,
             )
             print(f"Summary saved: MD='{saved_md}', JSON='{saved_json}'")
+            if summary_result.get("completeness", {}).get("status") == "partial":
+                print("WARNING: Monthly report is partial. Counts and lists may omit activity.", file=sys.stderr)
+                return EXIT_ATTENTION
             return EXIT_SUCCESS
         except Exception as exc:
             print(f"ERROR: {exc}", file=sys.stderr)

@@ -168,6 +168,16 @@ Queries GitHub GraphQL API to generate monthly activity and contribution reports
 github-org-sync summary --month YYYY-MM [--org <NAME>] [--md report.md] [--json report.json]
 ```
 
+The summary writes the existing Markdown and JSON report formats. JSON has an additive
+`completeness` object with a `status` of `complete` or `partial` and an `issues` array
+containing `dataset` and `reason` fields. Markdown names any affected datasets above
+the statistics. This describes gaps detected while collecting activity, before applying
+`--org` or `--exclude`. Totals can include per-repository PR counts when some individual
+PR details are unavailable.
+
+A complete report exits with 0. A partial report saves the available data, prints a
+warning and exits with 2. A failed request with no usable report exits with 1.
+
 ---
 
 ### `gui`
