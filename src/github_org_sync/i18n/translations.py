@@ -316,6 +316,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "summary_copied_msg": "Skopiowano raport do schowka.",
         "summary_saved_msg": "Zapisano raport w: {path}",
         "summary_error_gh": "Wymagany jest zalogowany GitHub CLI (gh auth login).",
+        "summary_partial": "Raport częściowy. Dane mogą być niepełne.",
         "summary_no_data": "Brak zarejestrowanej aktywności dla wybranych kryteriów.",
     },
     "en": {
@@ -633,6 +634,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "summary_copied_msg": "Report copied to clipboard.",
         "summary_saved_msg": "Saved report to: {path}",
         "summary_error_gh": "Authenticated GitHub CLI is required (gh auth login).",
+        "summary_partial": "Partial report. Some activity may be missing.",
         "summary_no_data": "No activity recorded for the selected criteria.",
     },
 }

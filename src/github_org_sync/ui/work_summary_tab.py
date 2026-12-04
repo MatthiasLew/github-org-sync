@@ -280,7 +280,8 @@ class WorkSummaryTab(QWidget):
     def _on_summary_finished(self, result: dict[str, Any]) -> None:
         self.current_report = result
         self.btn_generate.setEnabled(True)
-        self.status_label.setText(_t("status_done"))
+        partial = result.get("completeness", {}).get("status") == "partial"
+        self.status_label.setText(_t("summary_partial" if partial else "status_done"))
 
         repos_count = len(result.get("repositories", []))
         commits_count = result.get("total_commits", 0)
