@@ -110,6 +110,7 @@ github-org-sync-gui
 ## Documentation
 
 - [CLI Contract & JSON Schema](docs/CLI_CONTRACT.md)
+- [Verify a worktree before switching environments](docs/WORKTREE_HANDOFF.md)
 - [Security Policy & Safety Architecture](docs/SECURITY.md)
 - [Safe Recovery & Conflict Resolution Guide](docs/RECOVERY.md)
 - [Architecture & State Machine](docs/ARCHITECTURE.md)
