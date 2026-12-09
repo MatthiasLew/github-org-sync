@@ -230,52 +230,11 @@ jobs:
             dist/github-org-sync-*-linux-x64.tar.gz.sha256
 
   release-macos:
-    name: Build macOS Release Asset
-    runs-on: macos-latest
+    name: Build and smoke test macOS release asset
     needs: [validate-version, release-quality-gate]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: 'pip'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e .[dev]
-          python -m pip install pyinstaller
-
-      - name: Compile macOS Binary
-        run: |
-          pyinstaller github-org-sync.spec
-
-      - name: Run Smoke Test on Compiled Binary
-        run: |
-          dist/github-org-sync/github-org-sync --smoke-test
-
-      - name: Package Zip
-        run: |
-          VERSION="${{ github.ref_name }}"
-          cd dist
-          zip -r github-org-sync-$VERSION-macos-x64.zip github-org-sync
-
-      - name: Generate Checksum Hash
-        run: |
-          VERSION="${{ github.ref_name }}"
-          shasum -a 256 dist/github-org-sync-$VERSION-macos-x64.zip | cut -d ' ' -f 1 > dist/github-org-sync-$VERSION-macos-x64.zip.sha256
-
-      - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-asset-macos
-          path: |
-            dist/github-org-sync-*-macos-x64.zip
-            dist/github-org-sync-*-macos-x64.zip.sha256
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package-macos.yml
 
   publish-release:
     name: Publish GitHub Release

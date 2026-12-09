@@ -1,7 +1,12 @@
+import hashlib
+import io
 import json
+import os
 import sys
+import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.request import Request
 
 import pytest
 
@@ -22,7 +27,9 @@ def test_get_matching_asset_url() -> None:
     service = UpdateService(current_version="1.3.1")
     assets = [
         {"name": "github-org-sync-v1.3.2-windows-x64.zip", "browser_download_url": "http://win"},
-        {"name": "github-org-sync-v1.3.2-macos-x64.zip", "browser_download_url": "http://mac"},
+        {"name": "github-org-sync-v1.3.2-macos-x64.zip", "browser_download_url": "http://legacy"},
+        {"name": "github-org-sync-v1.3.2-macos-universal2.zip", "browser_download_url": "http://mac"},
+        {"name": "github-org-sync-v1.3.2-macos-universal2.zip.sha256", "browser_download_url": "http://hash"},
         {"name": "github-org-sync-v1.3.2-linux-x64.tar.gz", "browser_download_url": "http://linux"},
     ]
 
@@ -30,7 +37,9 @@ def test_get_matching_asset_url() -> None:
         assert service._get_matching_asset_url(assets) == "http://win"
 
     with patch("sys.platform", "darwin"):
-        assert service._get_matching_asset_url(assets) == "http://mac"
+        assert service._get_matching_assets(assets) == (assets[2], assets[3])
+        assert service._get_matching_assets(assets[:2]) == (None, None)
+        assert service._get_matching_assets(assets[:3]) == (None, None)
 
     with patch("sys.platform", "linux"):
         assert service._get_matching_asset_url(assets) == "http://linux"
@@ -304,3 +313,84 @@ def test_safe_extract_tar_valid(tmp_path: Path) -> None:
 
     UpdateService.safe_extract_tar(tar_path, extract_dir)
     assert (extract_dir / "app" / "file.txt").is_file()
+
+
+@pytest.mark.parametrize("valid_checksum", [True, False])
+def test_macos_update_worker_verifies_archive_and_prepares_manual_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, valid_checksum: bool
+) -> None:
+    from github_org_sync.workers.update_worker import UpdateDownloadWorker
+
+    install_dir = tmp_path / "install"
+    install_dir.mkdir()
+    executable = install_dir / "github-org-sync"
+    executable.write_bytes(b"old binary")
+    user_data = tmp_path / "user-data"
+    user_data.write_bytes(b"settings")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("github-org-sync/github-org-sync", b"new binary")
+        helper = zipfile.ZipInfo("github-org-sync/_internal/helper")
+        helper.create_system = 3
+        helper.external_attr = 0o100755 << 16
+        archive.writestr(helper, b"bundled helper")
+    archive_bytes = buffer.getvalue()
+    checksum = hashlib.sha256(archive_bytes).hexdigest() if valid_checksum else "0" * 64
+    name = "github-org-sync-v99.0.0-macos-universal2.zip"
+    url = f"https://example.invalid/{name}"
+    payload = {
+        "tag_name": "v99.0.0",
+        "assets": [
+            {"name": name, "browser_download_url": url},
+            {"name": f"{name}.sha256", "browser_download_url": f"{url}.sha256"},
+        ],
+    }
+    bodies = {
+        UpdateService.API_URL: json.dumps(payload).encode(),
+        f"{url}.sha256": checksum.encode(),
+        url: archive_bytes,
+    }
+
+    def offline_request(req: Request, *, timeout: int) -> MagicMock:
+        body = bodies[req.full_url]
+        response = MagicMock(status=200, headers={"Content-Length": str(len(body))})
+        response.read.side_effect = io.BytesIO(body).read
+        response.__enter__.return_value = response
+        return response
+
+    monkeypatch.setattr("urllib.request.urlopen", offline_request)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    chmod = MagicMock(side_effect=Path.chmod)
+    monkeypatch.setattr(Path, "chmod", lambda path, mode: chmod(path, mode))
+    restart = MagicMock(side_effect=AssertionError("The worker must not restart the running app"))
+    monkeypatch.setattr(os, "execv", restart)
+    worker = UpdateDownloadWorker(url, "99.0.0")
+    finished = MagicMock()
+    errors = MagicMock()
+    worker.finished.connect(finished)
+    worker.error_occurred.connect(errors)
+    with (
+        patch("sys.platform", "darwin"),
+        patch("sys.frozen", True, create=True),
+        patch("sys.executable", str(executable)),
+    ):
+        worker.run()
+
+    assert user_data.read_bytes() == b"settings"
+    restart.assert_not_called()
+    if valid_checksum:
+        finished.assert_called_once()
+        errors.assert_not_called()
+        assert executable.read_bytes() == b"new binary"
+        assert any(call.args[0].name == "helper" and call.args[1] == 0o755 for call in chmod.call_args_list)
+        chmod.assert_any_call(executable, 0o755)
+        if os.name == "posix":
+            assert (install_dir / "_internal" / "helper").stat().st_mode & 0o111
+            assert executable.stat().st_mode & 0o111
+    else:
+        finished.assert_not_called()
+        errors.assert_called_once()
+        assert "SHA-256 verification failed" in errors.call_args.args[0]
+        assert executable.read_bytes() == b"old binary"
+        chmod.assert_not_called()

@@ -1,4 +1,5 @@
 import logging
+import sys
 from typing import Any
 
 from PySide6.QtWidgets import (
@@ -139,7 +140,7 @@ class UpdateDialog(QDialog):
         QMessageBox.information(
             self,
             _t("update_dialog_title"),
-            _t("update_restart_msg"),
+            _t("update_restart_manual_msg" if sys.platform == "darwin" else "update_restart_msg"),
         )
         self.accept()
 

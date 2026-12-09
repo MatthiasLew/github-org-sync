@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
 
 a = Analysis(
     ['src/github_org_sync/__main__.py'],
@@ -29,7 +30,7 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch=None,
+    target_arch=os.environ.get('GITHUB_ORG_SYNC_MACOS_TARGET_ARCH'),
     codesign_identity=None,
     entitlements_file=None,
     icon='assets/github-org-sync.ico',

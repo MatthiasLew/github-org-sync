@@ -96,7 +96,7 @@ class UpdateService:
         if sys.platform == "win32":
             suffix = "windows-x64.zip"
         elif sys.platform == "darwin":
-            suffix = "macos-x64.zip"
+            suffix = "macos-universal2.zip"
         else:
             suffix = "linux-x64.tar.gz"
 
@@ -116,6 +116,9 @@ class UpdateService:
             if asset.get("name") == checksum_name:
                 matching_checksum = asset
                 break
+
+        if sys.platform == "darwin" and not matching_checksum:
+            return None, None
 
         return matching_asset, matching_checksum
 
@@ -193,7 +196,9 @@ class UpdateService:
                 if is_symlink:
                     raise MaliciousArchiveError(f"Symlinks are prohibited in update archive: '{name}'")
 
-                zf.extract(member, dest_dir)
+                extracted = Path(zf.extract(member, dest_dir))
+                if sys.platform == "darwin" and not member.is_dir() and (member.external_attr >> 16) & 0o111:
+                    extracted.chmod(0o755)
 
     @staticmethod
     def safe_extract_tar(archive_path: Path, dest_dir: Path) -> None:
@@ -320,6 +325,8 @@ class UpdateService:
         try:
             self.safe_extract_archive(archive_path, temp_extract_dir)
             validated_app_dir = self.validate_extracted_structure(temp_extract_dir)
+            if sys.platform == "darwin":
+                (validated_app_dir / "github-org-sync").chmod(0o755)
 
             if sys.platform == "win32":
                 self._apply_windows(validated_app_dir, install_dir)

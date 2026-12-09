@@ -6,7 +6,7 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
-from github_org_sync.services.update_service import UpdateService
+from github_org_sync.services.update_service import UpdateSecurityError, UpdateService
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,20 @@ class UpdateDownloadWorker(QThread):
 
     def run(self) -> None:
         try:
+            expected_sha256 = None
+            if sys.platform == "darwin":
+                # Recheck the selected release before downloading. If it changed,
+                # do not apply an archive with metadata from a different release.
+                update_info = self.update_service.check_for_updates()
+                if (
+                    not update_info
+                    or update_info["version"] != self.latest_version
+                    or update_info["download_url"] != self.download_url
+                    or not update_info["checksum_url"]
+                ):
+                    raise UpdateSecurityError("macOS update checksum unavailable. Check for updates again.")
+                expected_sha256 = self.update_service.fetch_expected_sha256(update_info["checksum_url"])
+
             # Determine archive extension
             suffix = ".zip" if sys.platform in ("win32", "darwin") else ".tar.gz"
             temp_archive = Path(tempfile.gettempdir()) / f"github-org-sync-update-{self.latest_version}{suffix}"
@@ -67,12 +81,12 @@ class UpdateDownloadWorker(QThread):
             if getattr(sys, "frozen", False):
                 self.applying_update.emit()
                 install_dir = Path(sys.executable).parent
-                self.update_service.apply_update(temp_archive, install_dir)
+                self.update_service.apply_update(temp_archive, install_dir, expected_sha256)
             else:
                 logger.info("Running from source code - skipping actual binary replacement.")
                 # For development/testing, simulate extraction and cleanup without overwriting files
                 temp_extract = Path(tempfile.mkdtemp(prefix="github-org-sync-dev-mock-"))
-                self.update_service.apply_update(temp_archive, temp_extract)
+                self.update_service.apply_update(temp_archive, temp_extract, expected_sha256)
 
             self.finished.emit()
         except Exception as e:
