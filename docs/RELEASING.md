@@ -28,7 +28,7 @@ Compiled binaries are unsigned by default. When running `github-org-sync.exe` on
 
 Publish the verified `macos-universal2.zip` and matching checksum after the same ZIP has passed native smoke tests on Intel and Apple Silicon. The v1.3.10 updater selects files ending in `macos-x64.zip` and can replace its executable without restoring execute permissions. Use only the universal2 asset name and include the [one-time manual migration](../README.md#macos-packaged-app-migration) in release notes.
 
-The candidate Qt 6.12 wheels target macOS 14+. The older release can run on macOS 13, so confirm the support change before tagging. GitHub's macOS 15 smoke runners check CPU compatibility. Verify the chosen minimum separately on that OS before advertising it as tested. If macOS 13 must remain supported, validate an Essentials-only Qt build separately. The full public Qt 6.11.3 dependency set includes an older WebEngine covered by current Qt security advisories.
+macOS 15 (Sequoia) is the minimum supported version for the universal2 release package. Verify the same ZIP on the macOS 15 Intel and Apple Silicon runners before tagging. State the minimum in the release notes and report smoke-test results for macOS 15 only.
 
 ## Tag Release & Automatic Deployment
 

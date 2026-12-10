@@ -40,7 +40,7 @@ pip install "github-org-sync[gui]"
 
 ### macOS packaged app migration
 
-The `macos-universal2.zip` release package runs natively on both Intel and Apple Silicon. It requires macOS 14 (Sonoma) or later. The v1.3.10 updater will skip this package, so install it manually once.
+The `macos-universal2.zip` release package supports Intel and Apple Silicon. The minimum supported version is macOS 15 (Sequoia), and the package is smoke-tested on macOS 15 on both CPU architectures. The v1.3.10 updater will skip this package, so install it manually once.
 
 1. Quit the old app. Back up `~/.config/github-org-sync` if you want a copy of your settings and reports. Leave your existing repository workspace and its files in place.
 2. Download the `macos-universal2.zip` package and its matching `.sha256` from the same [GitHub release](https://github.com/MatthiasLew/github-org-sync/releases). Run `shasum -a 256 <path-to-zip>` and compare the printed digest with the contents of the checksum file.
