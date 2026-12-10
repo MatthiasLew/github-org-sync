@@ -24,6 +24,12 @@ Compiled binaries are unsigned by default. When running `github-org-sync.exe` on
 *   To run the binary, click **More info** -> **Run anyway**.
 *   To bypass this warning permanently, sign the executable using a valid code-signing certificate (e.g. using `scripts/sign_windows.ps1` if credentials are set up).
 
+## macOS release checks
+
+Publish the verified `macos-universal2.zip` and matching checksum after the same ZIP has passed native smoke tests on Intel and Apple Silicon. The v1.3.10 updater selects files ending in `macos-x64.zip` and can replace its executable without restoring execute permissions. Use only the universal2 asset name and include the [one-time manual migration](../README.md#macos-packaged-app-migration) in release notes.
+
+macOS 15 (Sequoia) is the minimum supported version for the universal2 release package. Verify the same ZIP on the macOS 15 Intel and Apple Silicon runners before tagging. State the minimum in the release notes and report smoke-test results for macOS 15 only.
+
 ## Tag Release & Automatic Deployment
 
 Pushing a version tag triggers the `Publish Release` workflow on GitHub Actions. It compiles the EXE, runs the smoke test, packages it as a zip, calculates the SHA256 checksum, and creates a GitHub Release containing all compiled assets.

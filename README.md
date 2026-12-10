@@ -38,6 +38,15 @@ pip install github-org-sync
 pip install "github-org-sync[gui]"
 ```
 
+### macOS packaged app migration
+
+The `macos-universal2.zip` release package supports Intel and Apple Silicon. The minimum supported version is macOS 15 (Sequoia), and the package is smoke-tested on macOS 15 on both CPU architectures. The v1.3.10 updater will skip this package, so install it manually once.
+
+1. Quit the old app. Back up `~/.config/github-org-sync` if you want a copy of your settings and reports. Leave your existing repository workspace and its files in place.
+2. Download the `macos-universal2.zip` package and its matching `.sha256` from the same [GitHub release](https://github.com/MatthiasLew/github-org-sync/releases). Run `shasum -a 256 <path-to-zip>` and compare the printed digest with the contents of the checksum file.
+3. Extract the ZIP into a new location and keep the complete `github-org-sync` directory, including `_internal`. Keep the old install separate until you confirm the new binary opens and can see your settings. Use your existing workspace when you are ready. The app reads settings and reports from the same user data directory.
+4. For subsequent in-app updates, close and reopen the app when prompted.
+
 ### Prerequisites
 - Python 3.11+
 - [Git](https://git-scm.com/) installed and on PATH.

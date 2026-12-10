@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from threading import Event
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -150,22 +151,29 @@ def test_sync_repositories_cancellation(sync_service: SyncService, mock_git_serv
         result="Cloned",
     )
 
-    # Cancel after first repo is synced
-    call_count = 0
+    cancelled = Event()
 
-    def is_cancelled() -> bool:
-        nonlocal call_count
-        call_count += 1
-        return call_count > 1
+    def cancel_after_clone(_current: int, _total: int, repo: Repository, result: SyncResult) -> None:
+        if repo.name == "repo1" and result.performed_action == "CLONED":
+            cancelled.set()
 
     workspace = tmp_path / "workspace"
     results = sync_service.sync_repositories(
-        repos, workspace, "org", {"use_ssh": False}, is_cancelled_callback=is_cancelled
+        repos,
+        workspace,
+        "org",
+        {"use_ssh": False},
+        progress_callback=cancel_after_clone,
+        is_cancelled_callback=cancelled.is_set,
+        max_workers=1,
     )
 
     assert len(results) == 2
-    assert results[0].performed_action == "CLONED"
-    assert results[1].performed_action == "CANCELLED"
+    assert {result.repo_name: result.performed_action for result in results} == {
+        "repo1": "CLONED",
+        "repo2": "CANCELLED",
+    }
+    mock_git_service.clone.assert_called_once_with(repos[0], workspace / "repo1", use_ssh=False, dry_run=False)
 
 
 @pytest.mark.unit
