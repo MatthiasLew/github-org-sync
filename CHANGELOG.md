@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Safe Stash Recovery**: Preserves local work on interrupted sync or pull failures with detailed conflict reporting.
 - **Hardened Secure Updater**: Mandatory SHA-256 verification and path-traversal (Zip Slip) protection.
 
+### Changed
+- The standalone desktop package opens the GUI when launched without arguments. The installed CLI keeps its command-line behavior.
+- The standalone macOS universal2 package supports Intel and Apple Silicon on macOS 15 (Sequoia), the minimum supported version. Users of v1.3.10 need a [one-time manual installation](README.md#macos-packaged-app-migration) to move to the new package.
+
 ## [1.9.0] - 2026-09-04
 
 ### Added
