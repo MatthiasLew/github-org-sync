@@ -1,4 +1,6 @@
 import json
+import runpy
+import sys
 from collections.abc import Generator
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -112,6 +114,31 @@ def test_cli_no_command(capsys: Any) -> None:
     assert rc == EXIT_SUCCESS
     captured = capsys.readouterr()
     assert "usage:" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("frozen", "argv", "launches_gui"),
+    [
+        (True, [], True),
+        (True, ["gui"], True),
+        (True, ["--smoke-test"], True),
+        (True, ["--help"], False),
+        (True, ["--version"], False),
+        (False, [], False),
+    ],
+)
+def test_module_entry_point(frozen: bool, argv: list[str], launches_gui: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    if frozen:
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+    else:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(sys, "argv", ["github-org-sync", *argv])
+
+    with patch("github_org_sync.app.main") as gui_main, pytest.raises(SystemExit) as exc_info:
+        runpy.run_module("github_org_sync", run_name="__main__")
+
+    assert exc_info.value.code == EXIT_SUCCESS
+    assert gui_main.call_count == int(launches_gui)
 
 
 def test_cli_smoke_test(monkeypatch: Any) -> None:

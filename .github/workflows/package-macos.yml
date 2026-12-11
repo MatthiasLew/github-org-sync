@@ -100,3 +100,40 @@ jobs:
           printf '%s  %s\n' "$(cat "$archive.sha256")" "$archive" | shasum -a 256 -c -
           unzip -q "$archive" -d "$RUNNER_TEMP"
           arch "-$EXPECTED_ARCH" "$RUNNER_TEMP/github-org-sync/github-org-sync" --smoke-test
+
+      - name: Check packaged GUI startup without arguments
+        timeout-minutes: 2
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          launch_home="$(mktemp -d "$RUNNER_TEMP/github-org-sync-launch.XXXXXX")"
+          launch_output="$launch_home/launch.log"
+
+          # Isolate application settings, GitHub CLI credentials and the background update check.
+          env -i HOME="$launch_home" PATH="/usr/bin:/bin" TMPDIR="$launch_home" \
+            https_proxy=http://127.0.0.1:1 QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 \
+            QT_LOGGING_RULES='qt.widgets.painting.debug=true' QT_MESSAGE_PATTERN='%{category}: %{message}' \
+            arch "-$EXPECTED_ARCH" "$RUNNER_TEMP/github-org-sync/github-org-sync" \
+            >"$launch_output" 2>&1 &
+          launch_pid=$!
+          trap 'kill -KILL "$launch_pid" 2>/dev/null || true; wait "$launch_pid" 2>/dev/null || true' EXIT
+          trap 'exit 143' TERM
+          trap 'exit 130' INT
+
+          # Qt's backing store reports a flush of the named main window once it paints offscreen.
+          for ((attempt=0; attempt<30; attempt++)); do
+            kill -0 "$launch_pid" 2>/dev/null || break
+            if grep -Eq '^qt\.widgets\.painting: Flushing .* of .*name="MainWindow"' "$launch_output"; then
+              sleep 3
+              if kill -0 "$launch_pid" 2>/dev/null && ! grep -Fq 'Traceback (most recent call last):' "$launch_output"; then
+                echo "MainWindow painted offscreen and stayed open after launch without arguments."
+                exit 0
+              fi
+              break
+            fi
+            sleep 1
+          done
+
+          echo "Packaged GUI did not paint MainWindow and stay open after launch without arguments." >&2
+          tail -n 80 "$launch_output" >&2
+          exit 1
