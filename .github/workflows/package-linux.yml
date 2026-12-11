@@ -5,11 +5,19 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  LINUX_ARTIFACT: ${{ github.ref_type == 'tag' && 'release-asset-linux' || 'github-org-sync-linux-x64' }}
 
 jobs:
   build-linux:
     name: Build & Smoke Test Linux Binary
-    runs-on: ubuntu-latest
+    # Build against an LTS baseline so bundled system libraries do not follow ubuntu-latest.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
@@ -42,7 +50,8 @@ jobs:
             libxcb-xinerama0 \
             libxcb-xfixes0 \
             libxcb-shape0 \
-            libglib2.0-0 \
+            libglib2.0-0t64 \
+            libgssapi-krb5-2 \
             libdbus-1-3 \
             libfontconfig1 \
             libxrender1 \
@@ -65,17 +74,77 @@ jobs:
           xvfb-run dist/github-org-sync/github-org-sync --smoke-test
 
       - name: Package Binary to Tarball
+        id: package
         run: |
-          tar -czf dist/github-org-sync-linux-x64.tar.gz -C dist github-org-sync
+          archive=github-org-sync-linux-x64.tar.gz
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            archive="github-org-sync-$GITHUB_REF_NAME-linux-x64.tar.gz"
+          fi
+          tar -czf "dist/$archive" -C dist github-org-sync
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
 
       - name: Generate Checksum Hash
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
-          sha256sum dist/github-org-sync-linux-x64.tar.gz | cut -d ' ' -f 1 > dist/github-org-sync-linux-x64.tar.gz.sha256
+          sha256sum "dist/$ARCHIVE" | cut -d ' ' -f 1 > "dist/$ARCHIVE.sha256"
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: github-org-sync-linux-x64
+          name: ${{ env.LINUX_ARTIFACT }}
           path: |
-            dist/github-org-sync-linux-x64.tar.gz
-            dist/github-org-sync-linux-x64.tar.gz.sha256
+            dist/${{ steps.package.outputs.archive }}
+            dist/${{ steps.package.outputs.archive }}.sha256
+          if-no-files-found: error
+
+  accept-linux:
+    name: Launch packaged Linux GUI on Debian 13
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    container: debian:13-slim
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.LINUX_ARTIFACT }}
+
+      - name: Install Qt runtime dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            xauth xvfb libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 \
+            libxcb-xfixes0 libxcb-shape0 libglib2.0-0t64 libgssapi-krb5-2 \
+            libdbus-1-3 libfontconfig1 libxrender1 libxi6 libxcb-cursor0
+
+      - name: Verify checksum and run packaged GUI
+        run: |
+          set -- github-org-sync*-linux-x64.tar.gz
+          test "$#" -eq 1
+          archive="$1"
+          printf '%s  %s\n' "$(cat "$archive.sha256")" "$archive" | sha256sum -c -
+          launch_root="$(mktemp -d)"
+          tar -xzf "$archive" -C "$launch_root"
+          executable="$launch_root/github-org-sync/github-org-sync"
+          launch_log="$launch_root/launch.log"
+
+          mkdir "$launch_root/home"
+          export HOME="$launch_root/home" https_proxy=http://127.0.0.1:1
+          xvfb-run -a "$executable" --smoke-test
+
+          # A regular zero-argument launch should paint MainWindow and stay up until timeout.
+          status=0
+          QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='qt.widgets.painting.debug=true' \
+            QT_MESSAGE_PATTERN='%{category}: %{message}' \
+            timeout --kill-after=2s 15s xvfb-run -a "$executable" >"$launch_log" 2>&1 || status=$?
+          if [[ "$status" -ne 124 ]] || \
+            ! grep -Eq '^qt\.widgets\.painting: Flushing .* of .*name="MainWindow"' "$launch_log" || \
+            grep -Fq 'Traceback (most recent call last):' "$launch_log"; then
+            tail -n 80 "$launch_log" >&2
+            exit 1
+          fi
+          echo "MainWindow painted on Debian 13 and remained open after launch without arguments."
