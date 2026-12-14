@@ -1,6 +1,6 @@
-import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from github_org_sync.models.repository import Repository
 from github_org_sync.services.git_service import GitService
@@ -18,28 +18,24 @@ def setup_repo(path: Path, bare: bool = False) -> None:
         run_git(path, ["config", "user.email", "audit@test.com"])
 
 
-def main() -> None:
-    # Patch is_wrong_remote to bypass check for temp folders
-    original_is_wrong_remote = GitService.is_wrong_remote
+def main(temp_root: Path | None = None) -> None:
+    with TemporaryDirectory(prefix="github-org-sync-audit-", dir=temp_root) as directory:
+        _run_audit(Path(directory))
+    print("\n=== ALL LOCAL GIT AUDITS PASSED SUCCESSFULLY ===")
 
-    def patched_is_wrong_remote(self, remote_url: str, org_name: str) -> bool:
-        if "github-org-sync-audit" in remote_url or "Zażółć gęślą" in remote_url:
-            return False
-        return original_is_wrong_remote(self, remote_url, org_name)
 
-    GitService.is_wrong_remote = patched_is_wrong_remote
+def _run_audit(temp_dir: Path) -> None:
+    local_remotes = {temp_dir / name for name in ("repo_a_remote", "repo_l_remote")}
 
-    temp_dir = Path("C:/Users/Praca/AppData/Local/Temp/github-org-sync-audit")
-    if temp_dir.exists():
-        try:
-            shutil.rmtree(temp_dir)
-        except Exception:
-            # Try running command if blocked
-            subprocess.run(["rmdir", "/s", "/q", str(temp_dir)], shell=True)
+    class LocalAuditGitService(GitService):
+        def is_wrong_remote(
+            self, remote_url: str, org_name: str, repo_name: str | None = None
+        ) -> bool:
+            if Path(remote_url) in local_remotes:
+                return False
+            return super().is_wrong_remote(remote_url, org_name, repo_name)
 
-    temp_dir.mkdir(parents=True, exist_ok=True)
-
-    git_service = GitService()
+    git_service = LocalAuditGitService()
     org_name = "testorg"
 
     print("=== Running Local Git Integration Audits ===")
@@ -67,7 +63,7 @@ def main() -> None:
     assert status == "MISSING", f"Expected MISSING, got {status}"
 
     res = git_service.clone(repo_a, dest_a, use_ssh=False, dry_run=False)
-    assert res.status == "CLONED", f"Expected CLONED, got {res.status}"
+    assert res.performed_action == "CLONED", f"Expected CLONED, got {res.performed_action}"
     assert (dest_a / "file.txt").read_text() == "Hello A"
 
     # Configure clone
@@ -105,7 +101,7 @@ def main() -> None:
     # Perform sync
     repo_a.local_path = dest_a
     res = git_service.sync(repo_a, org_name, preserve_local_changes=True)
-    assert res.status == "UPDATED", f"Expected UPDATED, got {res.status}"
+    assert res.performed_action == "UPDATED", f"Expected UPDATED, got {res.performed_action}"
     assert (dest_a / "file.txt").read_text() == "Hello A modified"
 
     # ----------------------------------------------------
@@ -122,7 +118,7 @@ def main() -> None:
 
     # Sync should skip updating and not destroy
     res = git_service.sync(repo_a, org_name)
-    assert res.status == "AHEAD"
+    assert res.performed_action == "SKIPPED" and res.after_status == "AHEAD"
     assert (dest_a / "file.txt").read_text() == "Hello A local change commit"
 
     # ----------------------------------------------------
@@ -152,7 +148,7 @@ def main() -> None:
 
     # Sync should skip
     res = git_service.sync(repo_a, org_name)
-    assert res.status == "DIVERGED"
+    assert res.performed_action == "SKIPPED" and res.after_status == "DIVERGED"
     # Reset local back to origin
     run_git(dest_a, ["reset", "--hard", "origin/main"])
 
@@ -174,7 +170,7 @@ def main() -> None:
 
     # Sync
     res = git_service.sync(repo_a, org_name, preserve_local_changes=True)
-    assert res.status == "UPDATED", f"Expected UPDATED, got {res.status}"
+    assert res.performed_action == "UPDATED", f"Expected UPDATED, got {res.performed_action}"
 
     # Check that remote file exists
     assert (dest_a / "newfile.txt").exists()
@@ -202,9 +198,9 @@ def main() -> None:
 
     # Sync (autostash) should encounter conflict on pop
     res = git_service.sync(repo_a, org_name, preserve_local_changes=True)
-    print(f"Sync status on conflict: {res.status}, message: {res.message}")
-    assert res.status == "CONFLICT"
-    assert "conflict" in res.message.lower()
+    print(f"Sync status on conflict: {res.performed_action}, message: {res.result}")
+    assert res.performed_action == "CONFLICT"
+    assert "conflict" in (res.result or "").lower()
 
     # Abort/clean the conflict
     run_git(dest_a, ["merge", "--abort"])
@@ -219,14 +215,10 @@ def main() -> None:
     # Change remote url to something else
     run_git(dest_a, ["remote", "set-url", "origin", "https://github.com/anotherowner/repo_a.git"])
 
-    # Temporarily restore original is_wrong_remote to test it
-    GitService.is_wrong_remote = original_is_wrong_remote
     status, _, _, _, msg = git_service.get_local_status(dest_a, org_name)
     print(f"Wrong remote status: {status}, msg={msg}")
     assert status == "WRONG_REMOTE"
 
-    # Re-apply patch
-    GitService.is_wrong_remote = patched_is_wrong_remote
     # Restore original URL
     run_git(dest_a, ["remote", "set-url", "origin", str(remote_a)])
 
@@ -293,18 +285,9 @@ def main() -> None:
     repo_l = Repository("repo_l", str(remote_l), f"git@github.com:{org_name}/repo_l.git")
 
     res = git_service.clone(repo_l, space_path, use_ssh=False, dry_run=False)
-    print(f"Clone in unicode path: {res.status}")
-    assert res.status == "CLONED"
+    print(f"Clone in unicode path: {res.performed_action}")
+    assert res.performed_action == "CLONED"
     assert (space_path / "file.txt").exists()
-
-    # Clean up temp audit directory
-    print("\nCleaning up temp directories...")
-    import contextlib
-
-    with contextlib.suppress(Exception):
-        shutil.rmtree(temp_dir)
-
-    print("\n=== ALL LOCAL GIT AUDITS PASSED SUCCESSFULLY ===")
 
 
 if __name__ == "__main__":
