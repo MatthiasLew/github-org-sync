@@ -28,9 +28,7 @@ def _run_audit(temp_dir: Path) -> None:
     local_remotes = {temp_dir / name for name in ("repo_a_remote", "repo_l_remote")}
 
     class LocalAuditGitService(GitService):
-        def is_wrong_remote(
-            self, remote_url: str, org_name: str, repo_name: str | None = None
-        ) -> bool:
+        def is_wrong_remote(self, remote_url: str, org_name: str, repo_name: str | None = None) -> bool:
             if Path(remote_url) in local_remotes:
                 return False
             return super().is_wrong_remote(remote_url, org_name, repo_name)
