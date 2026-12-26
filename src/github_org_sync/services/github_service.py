@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from github_org_sync.models.repository import Repository
+from github_org_sync.services.repository_identity import RemoteIdentity, valid_full_name
 from github_org_sync.utils.process import run_process
 from github_org_sync.utils.security import scrub_secrets
 
@@ -89,7 +90,7 @@ class GitHubService:
                 "--limit",
                 "1000",
                 "--json",
-                "name,url,sshUrl,isArchived,isFork,defaultBranchRef,visibility",
+                "name,url,sshUrl,isArchived,isFork,defaultBranchRef,visibility,id",
             ]
             cp = run_process(cmd)
 
@@ -120,6 +121,7 @@ class GitHubService:
                         is_fork=item.get("isFork", False),
                         default_branch=default_branch,
                         visibility=visibility,
+                        github_id=item.get("id") if isinstance(item.get("id"), str) else None,
                     )
                 )
             return repos
@@ -128,3 +130,33 @@ class GitHubService:
             raise GitHubServiceError(f"Subprocess error listing repositories: {_scrub_secrets(str(e))}") from e
         except json.JSONDecodeError as e:
             raise GitHubServiceError(f"Failed to parse GitHub CLI response: {_scrub_secrets(str(e))}") from e
+
+    def resolve_repository_identity(self, name: str) -> RemoteIdentity | None:
+        """Resolve a canonical GitHub origin, including REST redirects when available."""
+        if not self.gh_path or not valid_full_name(name):
+            return None
+        try:
+            cp = run_process(
+                [
+                    self.gh_path,
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    "--method",
+                    "GET",
+                    f"repos/{name}",
+                    "--jq",
+                    "{node_id, full_name}",
+                ]
+            )
+            if cp.returncode != 0:
+                return None
+            value = json.loads(cp.stdout)
+            if not isinstance(value, dict):
+                return None
+            identifier, full_name = value.get("node_id"), value.get("full_name")
+            if isinstance(identifier, str) and identifier and isinstance(full_name, str) and valid_full_name(full_name):
+                return RemoteIdentity(identifier, full_name)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        return None

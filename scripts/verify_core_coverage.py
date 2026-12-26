@@ -11,6 +11,7 @@ CORE_FILES: list[str] = [
     "models/repo_state.py",
     "models/sync_plan.py",
     "services/planner.py",
+    "services/repository_identity.py",
     "services/sync_service.py",
     "services/git_service.py",
     "services/validation_service.py",

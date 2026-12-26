@@ -37,7 +37,7 @@ When `--json` is supplied to any command, output written to `stdout` is formatte
 ### Envelope Fields
 - `schema_version` *(string)*: Contract schema version (e.g. `"1.0"`).
 - `tool_version` *(string)*: Version of `github-org-sync` (e.g. `"1.10.0"`).
-- `command` *(string)*: Name of the executed subcommand (`doctor`, `list`, `status`, `plan`, `sync`, `summary`, `gui`).
+- `command` *(string)*: Name of the executed subcommand (`doctor`, `list`, `status`, `identity`, `plan`, `sync`, `summary`, `gui`).
 - `status` *(string)*: One of `"success"`, `"warning"`, or `"error"`.
 - `exit_code` *(integer)*: Corresponding numerical exit code (0, 1, 2, or 3).
 - `summary` *(string)*: Human-readable single-line summary suitable for logging or notifications.
@@ -117,6 +117,25 @@ github-org-sync status --org <NAME> --workspace <DIR> [--json]
 - `2`: One or more repositories require attention, for example when they are `DIRTY`, `AHEAD`, `BEHIND`, `DIVERGED`, or `CONFLICT`.
 
 ---
+
+### `identity`
+
+`github-org-sync identity --org <NAME> --workspace <DIR> [--json]`
+
+Opt-in, read-only preview before planning or synchronizing. Scans direct workspace children, includes archived repositories and forks in the current GitHub catalog, and compares GitHub IDs with the current configured origin. For origins not in that catalog, an authenticated GET to GitHub may resolve a redirect; no Git fetch or clone is performed. Origins from other hosts, unsupported URL forms, missing or inaccessible metadata, multiple origin URLs, and ID-format mismatches remain unknown. No local paths, contents, raw URLs, or credentials are sent to GitHub; only validated GitHub owner/repository names are used in lookup requests.
+
+The JSON envelope's `data.folders` array contains folder, status, sanitized origin name, current repository name, ID, linked-worktree indicator and possible-duplicate indicator. Statuses:
+
+- `MATCHING_ORIGIN`: current origin ID matches the listed repository and folder name.
+- `POSSIBLE_RENAMED`: current origin ID matches a listed repository but the folder name differs.
+- `LINKED_WORKTREE`: linked Git worktree with a listed current identity; a shared common directory is not counted as a separate clone.
+- `IDENTITY_CONFLICT`: target folder contains a different resolved identity or is not a repository.
+- `NOT_IN_LIST`: resolved current ID absent from the returned catalog; not proof of deletion.
+- `UNKNOWN`: insufficient or conflicting evidence.
+
+Separate Git common directories sharing an ID are marked as possible duplicates, not safe-to-delete copies. `unmatched_repositories` lists catalog repository names whose IDs were not observed in the inspected folders; the catalog may be partial (1000-item limit, missing IDs or access restrictions). A reused origin name may now resolve to a different repository than the original clone; `historical_identity_verified` is always false, and matching IDs do not prove which history belongs to that clone. A worktree whose Git metadata points outside the chosen workspace is not followed. Symlinks and reparse points are skipped; this is a point-in-time review, not an atomic scan.
+
+Exit 2 indicates a review is needed; 1 indicates an inaccessible workspace. The command never changes local folders, origin URLs or the ordinary sync plan. Review before manually changing anything.
 
 ### `plan`
 Generates a pure, deterministic execution plan (`SyncPlan`) detailing the exact Git steps that would be performed, without making any modifications.
