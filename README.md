@@ -14,6 +14,7 @@ Designed to protect local work and fail closed when an operation cannot be prove
 ## Key Highlights
 
 - **CLI-First Architecture**: Lightweight base package without mandatory GUI dependencies (`pip install github-org-sync`). PySide6 is completely isolated in the optional `[gui]` extra.
+- **Repository identity preview (`identity`)**: Read-only review of possible renamed repositories and separate clones; distinguishes linked worktrees and flags unknown origins.
 - **Deterministic Planning (`plan`)**: Computes a pure, deterministic `SyncPlan` showing every Git command before touching the disk.
 - **Structured JSON Envelopes (`--json`)**: Uniform, machine-readable JSON payloads and standardized exit codes (`0`, `1`, `2`, `3`) for CI/CD pipelines and AI agent workflows ([docs/CLI_CONTRACT.md](docs/CLI_CONTRACT.md)).
 - **Fail-Closed Safety Policy**: Designed to protect local work and fail closed when an operation cannot be proven safe. Force pushes (`push --force`), hard resets (`reset --hard`), and working tree wipes (`clean`) are strictly blocked at the process wrapper level ([docs/SECURITY.md](docs/SECURITY.md)).
@@ -74,6 +75,9 @@ github-org-sync status --org my-org --workspace /path/to/workspace
 ### Generate Dry-Run Plan
 ```bash
 github-org-sync plan --org my-org --workspace /path/to/workspace
+
+# Review possible duplicate clones before synchronization (read only)
+github-org-sync identity --org my-org --workspace /path/to/workspace --json
 ```
 
 ### Synchronize Repositories

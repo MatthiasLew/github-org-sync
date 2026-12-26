@@ -34,6 +34,7 @@ class Repository:
     computed_hosting: str = "GitHub"
     computed_owner: str = "No remote"
     has_lfs: bool = False
+    github_id: str | None = None
 
     def apply_state(self, state: RepoState) -> None:
         """Applies a verified RepoState to this repository model."""

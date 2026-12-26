@@ -14,6 +14,7 @@ from github_org_sync.services.git_service import GitService
 from github_org_sync.services.github_service import GitHubService
 from github_org_sync.services.planner import SyncPlanner
 from github_org_sync.services.report_service import ReportService
+from github_org_sync.services.repository_identity import inspect_workspace_identity
 from github_org_sync.services.sync_service import SyncService
 from github_org_sync.services.validation_service import ValidationService
 from github_org_sync.utils.process import set_default_timeout
@@ -152,6 +153,13 @@ def main(argv: list[str] | None = None) -> int:
         parents=[org_parser, workspace_parser, filter_parser, json_parser],
         help="Inspect local workspace repositories without mutating files",
     )
+
+    identity_parser = subparsers.add_parser(
+        "identity",
+        parents=[org_parser, workspace_parser, json_parser],
+        help="Preview current repository identities and possible duplicate clones without changing files",
+    )
+    identity_parser.set_defaults(include_archived=True, include_forks=True)
 
     # 4. 'plan'
     plan_parser = subparsers.add_parser(
@@ -388,6 +396,33 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"ERROR: {msg}", file=sys.stderr)
         return EXIT_USAGE
+
+    if args.command == "identity":
+        try:
+            report = inspect_workspace_identity(ws_path, remote_repos, gh_service.resolve_repository_identity)
+        except (OSError, ValueError):
+            msg = "Workspace identity preview failed; directory is missing or inaccessible."
+            if emit_json:
+                print(format_json_envelope("identity", "error", EXIT_ERROR, {}, msg, [msg]))
+            else:
+                print(f"ERROR: {msg}", file=sys.stderr)
+            return EXIT_ERROR
+        exit_code = (
+            EXIT_ATTENTION if report["requires_attention"] or report["catalog_may_be_incomplete"] else EXIT_SUCCESS
+        )
+        summary = "Identity preview only; current origin IDs do not prove historical clone identity."
+        if emit_json:
+            print(format_json_envelope("identity", "warning" if exit_code else "success", exit_code, report, summary))
+        else:
+            for row in report["folders"]:
+                duplicate = " (possible duplicate)" if row["possible_duplicate"] else ""
+                linked = " (linked worktree)" if row["linked_worktree"] else ""
+                destination = f" -> {row['current_repository']}" if row["current_repository"] else ""
+                print(f"{row['folder']}: {row['status']}{duplicate}{linked}{destination}")
+            if report["catalog_may_be_incomplete"]:
+                print("WARNING: Repository catalog may be incomplete.")
+            print(summary)
+        return exit_code
 
     git_service = GitService()
 
